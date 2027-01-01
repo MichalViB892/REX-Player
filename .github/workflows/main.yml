@@ -14,8 +14,15 @@ jobs:
         with:
           path: ~/.android/debug.keystore
           key: debug-keystore
-      - run: chmod +x gradlew && ./gradlew assembleDebug
+      - run: chmod +x gradlew && ./gradlew assemblePreview
+      - name: Sign
+        run: |
+          KS=~/.android/debug.keystore
+          mkdir -p ~/.android
+          [ -f $KS ] || keytool -genkeypair -keystore $KS -storepass android -keypass android -alias androiddebugkey -keyalg RSA -validity 10000 -dname "CN=Debug"
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          $BT/apksigner sign --ks $KS --ks-pass pass:android --out rex-preview.apk app/build/outputs/apk/preview/*arm64-v8a*.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: rex-debug
-          path: app/build/outputs/apk/debug/*arm64-v8a*.apk
+          name: rex-preview
+          path: rex-preview.apk
