@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -137,6 +139,7 @@ fun MiniPlayer(
   val context = LocalContext.current
 
   val morph = remember { MiniPlayerMorphState(scope) }
+  var showSpeedSheet by remember { mutableStateOf(false) }
 
   // A new session always starts docked.
   LaunchedEffect(state.isPlaybackActive) {
@@ -380,11 +383,22 @@ fun MiniPlayer(
                 morph.resetDocked()
               },
               onClose = dismiss,
+              onOpenSpeedSheet = { showSpeedSheet = true },
               scrollState = pageScrollState,
               modifier = Modifier.nestedScroll(nestedScrollConnection),
             )
           }
         }
+      }
+    }
+
+    // Outside the card so it covers the whole window instead of being clipped by it.
+    if (showSpeedSheet && morph.isExpanded) {
+      MaterialTheme(colorScheme = surfaceScheme) {
+        MiniPlayerSpeedSheet(
+          stateManager = stateManager,
+          onDismissRequest = { showSpeedSheet = false },
+        )
       }
     }
   }

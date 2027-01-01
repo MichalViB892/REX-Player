@@ -3,6 +3,14 @@
 package xyz.mpv.rex.ui.browser.miniplayer
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import java.util.Locale
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -81,6 +89,7 @@ internal fun MiniPlayerPage(
   onCollapse: () -> Unit,
   onOpenFullPlayer: () -> Unit,
   onClose: () -> Unit,
+  onOpenSpeedSheet: () -> Unit,
   modifier: Modifier = Modifier,
   scrollState: ScrollState = rememberScrollState(),
 ) {
@@ -117,7 +126,7 @@ internal fun MiniPlayerPage(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
       ) {
-        PlayerControlsColumn(state, stateManager, onOpenFullPlayer, openPlayerLabel, positionText, durationText, isLandscape)
+        PlayerControlsColumn(state, stateManager, onOpenSpeedSheet, onOpenFullPlayer, openPlayerLabel, positionText, durationText, isLandscape)
       }
     }
   } else {
@@ -174,7 +183,7 @@ internal fun MiniPlayerPage(
 
     Spacer(Modifier.height(if (isLandscape) 12.dp else 24.dp))
 
-      PlayerControlsColumn(state, stateManager, onOpenFullPlayer, openPlayerLabel, positionText, durationText, isLandscape)
+      PlayerControlsColumn(state, stateManager, onOpenSpeedSheet, onOpenFullPlayer, openPlayerLabel, positionText, durationText, isLandscape)
     }
   }
 }
@@ -183,6 +192,7 @@ internal fun MiniPlayerPage(
 private fun PlayerControlsColumn(
   state: MiniPlayerState,
   stateManager: MiniPlayerStateManager,
+  onOpenSpeedSheet: () -> Unit,
   onOpenFullPlayer: () -> Unit,
   openPlayerLabel: String,
   positionText: String,
@@ -234,6 +244,12 @@ private fun PlayerControlsColumn(
           .fillMaxWidth()
           .padding(horizontal = MiniPlayerPageDefaults.HorizontalGutter),
     ) {
+      SpeedLabel(
+        stateManager = stateManager,
+        positionMs = state.currentPositionMs,
+        onLongPress = onOpenSpeedSheet,
+        modifier = Modifier.align(Alignment.CenterHorizontally),
+      )
       WaveSlider(
         value = state.currentPositionMs.toFloat(),
         onValueChange = { stateManager.seekTo(it.toLong()) },
@@ -277,6 +293,38 @@ private fun PlayerControlsColumn(
 
     Spacer(Modifier.height(24.dp))
   }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SpeedLabel(
+  stateManager: MiniPlayerStateManager,
+  positionMs: Long,
+  onLongPress: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val speed by stateManager.speed.collectAsState()
+  val haptics = LocalHapticFeedback.current
+  val label = stringResource(R.string.playback_speed)
+  LaunchedEffect(positionMs) { stateManager.refreshSpeed() }
+
+  Text(
+    text = String.format(Locale.US, "%.2fx", speed),
+    style = MaterialTheme.typography.labelLarge,
+    color = MaterialTheme.colorScheme.primary,
+    modifier =
+      modifier
+        .clip(pillShape)
+        .combinedClickable(
+          onClick = {},
+          onLongClickLabel = label,
+          onLongClick = {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            onLongPress()
+          },
+        )
+        .padding(horizontal = 16.dp, vertical = 8.dp),
+  )
 }
 
 private val ArtworkCorner = RoundedCornerShape(32.dp)

@@ -47,6 +47,20 @@ class MiniPlayerStateManager : KoinComponent {
   private val _state = MutableStateFlow(MiniPlayerState())
   val state: StateFlow<MiniPlayerState> = _state.asStateFlow()
 
+  private val _speed = MutableStateFlow(1f)
+  val speed: StateFlow<Float> = _speed.asStateFlow()
+
+  /** mpv owns the speed (the full player can change it too), so re-read it from there. */
+  fun refreshSpeed() {
+    runCatching { MPVLib.getPropertyDouble("speed") }.getOrNull()?.let { _speed.value = it.toFloat() }
+  }
+
+  fun setSpeed(speed: Float) {
+    val rounded = Math.round(speed * 100) / 100f
+    runCatching { MPVLib.setPropertyFloat("speed", rounded) }
+    _speed.value = rounded
+  }
+
   @Volatile
   var onNextHandler: (() -> Unit)? = null
 
