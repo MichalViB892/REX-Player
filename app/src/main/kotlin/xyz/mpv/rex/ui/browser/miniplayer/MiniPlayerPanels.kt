@@ -1,5 +1,6 @@
 package xyz.mpv.rex.ui.browser.miniplayer
 
+import xyz.mpv.rex.ui.browser.dialogs.DeleteConfirmationDialog
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.widget.Toast
@@ -24,7 +25,7 @@ import xyz.mpv.rex.ui.player.controls.components.sheets.PlaylistItem
 import xyz.mpv.rex.ui.player.controls.components.sheets.PlaylistSheet
 import xyz.mpv.rex.ui.player.controls.components.sheets.SleepTimerSheet
 
-internal enum class MiniPlayerPanel { Speed, SleepTimer, Playlist, MediaInfo }
+internal enum class MiniPlayerPanel { Speed, SleepTimer, Playlist, MediaInfo, Delete }
 
 /** Hosts the video player's sheets on top of the audio player page. */
 @Composable
@@ -60,6 +61,28 @@ internal fun MiniPlayerPanelHost(
         ?: state.videoPath?.let(Uri::parse)
       if (uri != null) {
         PlayerMediaInfoSheet(uri = uri, onDismiss = onDismissRequest)
+      } else {
+        LaunchedEffect(Unit) { onDismissRequest() }
+      }
+    }
+
+    MiniPlayerPanel.Delete -> {
+      // Captured once: the queue may advance while the dialog is open.
+      val uri = remember { controller.activeUris.getOrNull(controller.activeIndex) }
+      val name = remember { state.title }
+      if (uri != null) {
+        DeleteConfirmationDialog(
+          isOpen = true,
+          onDismiss = onDismissRequest,
+          onConfirm = {
+            stateManager.deleteTrack(context, uri) {
+              Toast.makeText(context, R.string.mini_player_delete_failed, Toast.LENGTH_SHORT).show()
+            }
+          },
+          itemTypePluralRes = R.plurals.item_type_file_plural,
+          itemCount = 1,
+          itemNames = listOf(name),
+        )
       } else {
         LaunchedEffect(Unit) { onDismissRequest() }
       }

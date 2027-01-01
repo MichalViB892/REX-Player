@@ -2,6 +2,7 @@
 
 package xyz.mpv.rex.ui.browser.miniplayer
 
+import xyz.mpv.rex.ui.theme.spacing
 import xyz.mpv.rex.ui.player.HeadlessPlaybackController
 import org.koin.compose.koinInject
 import androidx.compose.material3.Icon
@@ -156,7 +157,10 @@ internal fun MiniPlayerPage(
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Box(Modifier.width(96.dp), contentAlignment = Alignment.CenterStart) {
+      Row(
+        modifier = Modifier.width(100.dp),
+        horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
+      ) {
       MiniSheetIconButton(
         onClick = onCollapse,
         desc = stringResource(R.string.mini_player_collapse),
@@ -164,6 +168,16 @@ internal fun MiniPlayerPage(
         tone = TonalIconTone.Muted,
       ) {
         RexIcon(RexIcons.ExpandMore, modifier = Modifier.size(24.dp))
+      }
+      if (koinInject<HeadlessPlaybackController>().isSessionActive) {
+        MiniSheetIconButton(
+          onClick = { onOpenPanel(MiniPlayerPanel.Delete) },
+          desc = stringResource(R.string.delete),
+          size = 48.dp,
+          tone = TonalIconTone.Muted,
+        ) {
+          RexIcon(RexIcons.Delete, modifier = Modifier.size(22.dp), tint = scheme.error)
+        }
       }
       }
 
@@ -173,7 +187,10 @@ internal fun MiniPlayerPage(
         color = scheme.primary,
       )
 
-      Row(Modifier.width(96.dp), horizontalArrangement = Arrangement.End) {
+      Row(
+        modifier = Modifier.width(100.dp),
+        horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall, Alignment.End),
+      ) {
       MiniSheetIconButton(
         onClick = { onOpenPanel(MiniPlayerPanel.MediaInfo) },
         desc = stringResource(R.string.media_info_title),

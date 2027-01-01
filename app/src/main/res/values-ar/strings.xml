@@ -1654,4 +1654,5 @@
         <item quantity="one">حُدد %d بالداخل</item>
         <item quantity="other">حُدد %d بالداخل</item>
     </plurals>
+    <string name="mini_player_delete_failed">تعذّر حذف الملف</string>
 </resources>

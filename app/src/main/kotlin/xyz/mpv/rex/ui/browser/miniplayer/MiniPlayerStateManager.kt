@@ -1,5 +1,13 @@
 package xyz.mpv.rex.ui.browser.miniplayer
 
+import xyz.mpv.rex.utils.permission.PermissionUtils.StorageOps
+import xyz.mpv.rex.repository.MediaFileRepository
+import xyz.mpv.rex.domain.media.model.Video
+import xyz.mpv.rex.database.repository.VideoMetadataCacheRepository
+import kotlinx.coroutines.withContext
+import java.io.File
+import android.provider.MediaStore
+import android.net.Uri
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.SupervisorJob
@@ -49,6 +57,7 @@ data class MiniPlayerState(
 class MiniPlayerStateManager : KoinComponent {
   private val playerPreferences: PlayerPreferences by inject()
   private val headlessPlaybackController: HeadlessPlaybackController by inject()
+  private val metadataCache: VideoMetadataCacheRepository by inject()
 
   private val _state = MutableStateFlow(MiniPlayerState())
   val state: StateFlow<MiniPlayerState> = _state.asStateFlow()
@@ -86,6 +95,52 @@ class MiniPlayerStateManager : KoinComponent {
       _state.update { it.copy(isPaused = true) }
       onEnded()
     }
+  }
+
+  /**
+   * Permanently deletes a queued file, then moves on to the next one (or closes the player).
+   * Runs here, not in the UI, so it survives the dialog leaving the screen.
+   */
+  fun deleteTrack(context: Context, uri: Uri, onFailed: () -> Unit) {
+    val appContext = context.applicationContext
+    timerScope.launch {
+      val video = withContext(Dispatchers.IO) { describeForDeletion(appContext, uri) }
+      val deleted = video != null && StorageOps.deleteVideos(appContext, listOf(video)).first > 0
+      if (!deleted) {
+        onFailed()
+        return@launch
+      }
+      runCatching { metadataCache.invalidateVideos(listOf(video!!.path)) }
+      MediaFileRepository.clearCache()
+
+      val index = headlessPlaybackController.activeUris.indexOf(uri)
+      if (index < 0) return@launch
+      if (headlessPlaybackController.activeUris.size > 1) {
+        headlessPlaybackController.removeItems(listOf(index))
+      } else {
+        closeMiniPlayer(appContext)
+      }
+    }
+  }
+
+  /** The storage helpers work on [Video]; only path, uri and name matter for deleting. */
+  private fun describeForDeletion(context: Context, uri: Uri): Video? {
+    val path = when (uri.scheme) {
+      "file" -> uri.path
+      "content" -> runCatching {
+        context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)?.use {
+          if (it.moveToFirst()) it.getString(0) else null
+        }
+      }.getOrNull()
+      else -> null
+    } ?: return null
+    val name = File(path).name
+    return Video(
+      id = 0L, title = name, displayName = name, path = path, uri = uri,
+      duration = 0L, durationFormatted = "", size = 0L, sizeFormatted = "",
+      dateModified = 0L, dateAdded = 0L, mimeType = "", bucketId = "",
+      bucketDisplayName = "", width = 0, height = 0, fps = 0f, resolution = "",
+    )
   }
 
   @Volatile
