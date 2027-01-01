@@ -7,6 +7,8 @@ import xyz.mpv.rex.preferences.PlayerPreferences
 import xyz.mpv.rex.preferences.preference.collectAsState
 import xyz.mpv.rex.ui.player.controls.components.sheets.PlaybackSpeedSheet
 import kotlin.math.abs
+import androidx.compose.runtime.collectAsState
+import xyz.mpv.rex.preferences.preference.deleteAndGet
 
 /** The video player's speed sheet, wired to the mini player's live mpv session. */
 @Composable
