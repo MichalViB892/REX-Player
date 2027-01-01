@@ -1,5 +1,7 @@
 package xyz.mpv.rex.ui.browser.shorts
 
+import xyz.mpv.rex.ui.player.controls.components.sheets.DecoderCard
+import xyz.mpv.rex.ui.player.Decoder
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -1222,6 +1224,11 @@ private fun ShortPageItem(
                     if (video.sizeFormatted.isNotEmpty()) {
                         MetadataChip(text = video.sizeFormatted)
                     }
+                    // mpv is shared by all pages, so only the current one can report its decoder.
+                    if (isCurrent) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        DecoderChip()
+                    }
                 }
             }
         }
@@ -1911,8 +1918,57 @@ private fun ActionButton(
     }
 }
 
+/** The active decoder; tapping it opens the same HW+ / HW / SW choices as the video player. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MetadataChip(text: String) {
+private fun DecoderChip() {
+    val hwdec by MPVLib.propString["hwdec-current"].collectAsState()
+    val decoder = Decoder.getDecoderFromValue(hwdec ?: "auto")
+    var showSheet by remember { mutableStateOf(false) }
+
+    if (decoder != Decoder.Auto && decoder != Decoder.AutoCopy) {
+        MetadataChip(text = decoder.title, onClick = { showSheet = true })
+    }
+
+    if (showSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            dragHandle = { ShortsSheetDragHandle() }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.pref_decoder),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                listOf(Decoder.SW, Decoder.HW, Decoder.HWPlus).forEach { option ->
+                    DecoderCard(
+                        decoder = option,
+                        isSelected = option == decoder,
+                        onClick = {
+                            MPVLib.setPropertyString("hwdec", option.value)
+                            showSheet = false
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MetadataChip(text: String, onClick: (() -> Unit)? = null) {
     val browserPreferences = koinInject<BrowserPreferences>()
     val enableGlass by browserPreferences.enableGlassShortsControls.collectAsState()
 
@@ -1943,6 +1999,7 @@ private fun MetadataChip(text: String) {
         modifier = Modifier
             .then(chipModifier)
             .clip(RoundedCornerShape(6.dp))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 8.dp, vertical = 4.dp)
     ) {
         Text(
