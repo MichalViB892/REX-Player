@@ -303,6 +303,32 @@ class HeadlessPlaybackController(private val appContext: Context) : KoinComponen
     )
   }
 
+  /** Moves a queue entry while keeping the current one playing. */
+  fun moveItem(from: Int, to: Int) {
+    if (from !in activeUris.indices || to !in activeUris.indices || from == to) return
+    activeUris = activeUris.toMutableList().apply { add(to, removeAt(from)) }
+    activeIndex = when {
+      activeIndex == from -> to
+      from < activeIndex && to >= activeIndex -> activeIndex - 1
+      from > activeIndex && to <= activeIndex -> activeIndex + 1
+      else -> activeIndex
+    }
+    if (playerPreferences.shuffleEnabled.get()) generateShuffledIndices(activeIndex)
+    updateStateAndMetadata(activeIndex)
+  }
+
+  /** Removes queue entries. The last remaining item is never removed. */
+  fun removeItems(indexes: List<Int>) {
+    val removed = indexes.filter { it in activeUris.indices }.toSet()
+    if (removed.isEmpty() || removed.size >= activeUris.size) return
+    val currentRemoved = activeIndex in removed
+    val newIndex = activeIndex - removed.count { it < activeIndex }
+    activeUris = activeUris.filterIndexed { i, _ -> i !in removed }
+    activeIndex = newIndex.coerceIn(0, activeUris.lastIndex)
+    if (playerPreferences.shuffleEnabled.get()) generateShuffledIndices(activeIndex)
+    if (currentRemoved) playItem(activeIndex) else updateStateAndMetadata(activeIndex)
+  }
+
   private fun updateStateAndMetadata(index: Int) {
     val currentUri = activeUris[index]
     val currentTitle = deriveTitle(currentUri)
@@ -407,7 +433,7 @@ class HeadlessPlaybackController(private val appContext: Context) : KoinComponen
     runCatching { MPVLib.addObserver(observer) }
   }
 
-  private fun deriveTitle(uri: Uri): String {
+  fun deriveTitle(uri: Uri): String {
     return if (uri.scheme == "file") {
       File(uri.path ?: "").name.ifBlank { uri.lastPathSegment ?: "Media" }
     } else {

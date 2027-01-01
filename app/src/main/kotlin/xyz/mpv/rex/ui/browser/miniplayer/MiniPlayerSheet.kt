@@ -139,7 +139,7 @@ fun MiniPlayer(
   val context = LocalContext.current
 
   val morph = remember { MiniPlayerMorphState(scope) }
-  var showSpeedSheet by remember { mutableStateOf(false) }
+  var openPanel by remember { mutableStateOf<MiniPlayerPanel?>(null) }
 
   // A new session always starts docked.
   LaunchedEffect(state.isPlaybackActive) {
@@ -383,7 +383,7 @@ fun MiniPlayer(
                 morph.resetDocked()
               },
               onClose = dismiss,
-              onOpenSpeedSheet = { showSpeedSheet = true },
+              onOpenPanel = { openPanel = it },
               scrollState = pageScrollState,
               modifier = Modifier.nestedScroll(nestedScrollConnection),
             )
@@ -393,11 +393,14 @@ fun MiniPlayer(
     }
 
     // Outside the card so it covers the whole window instead of being clipped by it.
-    if (showSpeedSheet && morph.isExpanded) {
+    val panel = openPanel
+    if (panel != null && morph.isExpanded) {
       MaterialTheme(colorScheme = surfaceScheme) {
-        MiniPlayerSpeedSheet(
+        MiniPlayerPanelHost(
+          panel = panel,
+          state = state,
           stateManager = stateManager,
-          onDismissRequest = { showSpeedSheet = false },
+          onDismissRequest = { openPanel = null },
         )
       }
     }

@@ -1,5 +1,11 @@
 package xyz.mpv.rex.ui.browser.miniplayer
 
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
 import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
@@ -59,6 +65,27 @@ class MiniPlayerStateManager : KoinComponent {
     val rounded = Math.round(speed * 100) / 100f
     runCatching { MPVLib.setPropertyFloat("speed", rounded) }
     _speed.value = rounded
+  }
+
+  private val timerScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+  private var timerJob: Job? = null
+  private val _sleepTimeRemaining = MutableStateFlow(0)
+  val sleepTimeRemaining: StateFlow<Int> = _sleepTimeRemaining.asStateFlow()
+
+  /** Pauses playback after [seconds]; 0 cancels. */
+  fun startSleepTimer(seconds: Int, onEnded: () -> Unit = {}) {
+    timerJob?.cancel()
+    _sleepTimeRemaining.value = seconds
+    if (seconds < 1) return
+    timerJob = timerScope.launch {
+      for (time in seconds downTo 0) {
+        _sleepTimeRemaining.value = time
+        delay(1000)
+      }
+      runCatching { MPVLib.setPropertyBoolean("pause", true) }
+      _state.update { it.copy(isPaused = true) }
+      onEnded()
+    }
   }
 
   @Volatile
@@ -226,6 +253,7 @@ class MiniPlayerStateManager : KoinComponent {
   var onCloseHandler: (() -> Unit)? = null
 
   fun closeMiniPlayer(context: Context) {
+    startSleepTimer(0)
     onCloseHandler?.invoke()
     runCatching {
       context.stopService(Intent(context, MediaPlaybackService::class.java))

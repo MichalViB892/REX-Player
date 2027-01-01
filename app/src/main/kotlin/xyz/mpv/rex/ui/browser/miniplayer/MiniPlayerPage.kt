@@ -2,6 +2,11 @@
 
 package xyz.mpv.rex.ui.browser.miniplayer
 
+import xyz.mpv.rex.ui.player.HeadlessPlaybackController
+import org.koin.compose.koinInject
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.Icons
 import android.graphics.Bitmap
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -89,7 +94,7 @@ internal fun MiniPlayerPage(
   onCollapse: () -> Unit,
   onOpenFullPlayer: () -> Unit,
   onClose: () -> Unit,
-  onOpenSpeedSheet: () -> Unit,
+  onOpenPanel: (MiniPlayerPanel) -> Unit,
   modifier: Modifier = Modifier,
   scrollState: ScrollState = rememberScrollState(),
 ) {
@@ -126,7 +131,7 @@ internal fun MiniPlayerPage(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
       ) {
-        PlayerControlsColumn(state, stateManager, onOpenSpeedSheet, onOpenFullPlayer, openPlayerLabel, positionText, durationText, isLandscape)
+        PlayerControlsColumn(state, stateManager, onOpenPanel, onOpenFullPlayer, openPlayerLabel, positionText, durationText, isLandscape)
       }
     }
   } else {
@@ -151,6 +156,7 @@ internal fun MiniPlayerPage(
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically,
     ) {
+      Box(Modifier.width(96.dp), contentAlignment = Alignment.CenterStart) {
       MiniSheetIconButton(
         onClick = onCollapse,
         desc = stringResource(R.string.mini_player_collapse),
@@ -159,6 +165,7 @@ internal fun MiniPlayerPage(
       ) {
         RexIcon(RexIcons.ExpandMore, modifier = Modifier.size(24.dp))
       }
+      }
 
       Text(
         text = stringResource(R.string.playlist_now_playing),
@@ -166,6 +173,15 @@ internal fun MiniPlayerPage(
         color = scheme.primary,
       )
 
+      Row(Modifier.width(96.dp), horizontalArrangement = Arrangement.End) {
+      MiniSheetIconButton(
+        onClick = { onOpenPanel(MiniPlayerPanel.MediaInfo) },
+        desc = stringResource(R.string.media_info_title),
+        size = 48.dp,
+        tone = TonalIconTone.Muted,
+      ) {
+        RexIcon(RexIcons.Info, modifier = Modifier.size(22.dp))
+      }
       MiniSheetIconButton(
         onClick = onClose,
         desc = stringResource(R.string.close),
@@ -173,6 +189,7 @@ internal fun MiniPlayerPage(
         tone = TonalIconTone.Muted,
       ) {
         RexIcon(RexIcons.Close, modifier = Modifier.size(20.dp))
+      }
       }
     }
 
@@ -183,7 +200,7 @@ internal fun MiniPlayerPage(
 
     Spacer(Modifier.height(if (isLandscape) 12.dp else 24.dp))
 
-      PlayerControlsColumn(state, stateManager, onOpenSpeedSheet, onOpenFullPlayer, openPlayerLabel, positionText, durationText, isLandscape)
+      PlayerControlsColumn(state, stateManager, onOpenPanel, onOpenFullPlayer, openPlayerLabel, positionText, durationText, isLandscape)
     }
   }
 }
@@ -192,7 +209,7 @@ internal fun MiniPlayerPage(
 private fun PlayerControlsColumn(
   state: MiniPlayerState,
   stateManager: MiniPlayerStateManager,
-  onOpenSpeedSheet: () -> Unit,
+  onOpenPanel: (MiniPlayerPanel) -> Unit,
   onOpenFullPlayer: () -> Unit,
   openPlayerLabel: String,
   positionText: String,
@@ -244,12 +261,40 @@ private fun PlayerControlsColumn(
           .fillMaxWidth()
           .padding(horizontal = MiniPlayerPageDefaults.HorizontalGutter),
     ) {
-      SpeedLabel(
-        stateManager = stateManager,
-        positionMs = state.currentPositionMs,
-        onLongPress = onOpenSpeedSheet,
-        modifier = Modifier.align(Alignment.CenterHorizontally),
-      )
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        val timeRemaining by stateManager.sleepTimeRemaining.collectAsState()
+        MiniSheetIconButton(
+          onClick = { onOpenPanel(MiniPlayerPanel.SleepTimer) },
+          desc = stringResource(R.string.timer_title),
+          size = 40.dp,
+          tone = if (timeRemaining > 0) TonalIconTone.Active else TonalIconTone.Muted,
+        ) {
+          Icon(Icons.Default.Timer, contentDescription = null, modifier = Modifier.size(20.dp))
+        }
+        SpeedLabel(
+          stateManager = stateManager,
+          positionMs = state.currentPositionMs,
+          onLongPress = { onOpenPanel(MiniPlayerPanel.Speed) },
+        )
+        // The queue belongs to the headless session; hidden when there is none.
+        val controller = koinInject<HeadlessPlaybackController>()
+        if (controller.isSessionActive) {
+          MiniSheetIconButton(
+            onClick = { onOpenPanel(MiniPlayerPanel.Playlist) },
+            desc = stringResource(R.string.playlist_now_playing),
+            size = 40.dp,
+            tone = TonalIconTone.Muted,
+          ) {
+            RexIcon(RexIcons.PlaylistPlay, modifier = Modifier.size(22.dp))
+          }
+        } else {
+          Spacer(Modifier.size(40.dp))
+        }
+      }
       WaveSlider(
         value = state.currentPositionMs.toFloat(),
         onValueChange = { stateManager.seekTo(it.toLong()) },
