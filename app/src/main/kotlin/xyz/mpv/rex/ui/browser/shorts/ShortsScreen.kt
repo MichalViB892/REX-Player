@@ -1,5 +1,14 @@
 package xyz.mpv.rex.ui.browser.shorts
 
+import xyz.mpv.rex.ui.player.MPVLifecycleLock
+import xyz.mpv.rex.ui.browser.sheets.PlayerMediaInfoSheet
+import java.io.File
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
+import android.net.Uri
+import android.content.Intent
 import xyz.mpv.rex.ui.player.controls.components.sheets.DecoderCard
 import xyz.mpv.rex.ui.player.Decoder
 import android.app.Activity
@@ -157,6 +166,11 @@ import kotlinx.serialization.Serializable
 import kotlin.random.Random
 import kotlin.math.abs
 
+private const val HANDOFF_NONE = 0
+private const val HANDOFF_LAUNCHING = 1
+private const val HANDOFF_IN_PLAYER = 2
+private const val HANDOFF_RETURNING = 3
+
 @Serializable
 data class ShortsScreen(
     val initialVideoPath: String? = null,
@@ -201,6 +215,72 @@ data class ShortsScreen(
             }
         }
 
+        // Handoff to the full player. libmpv is a single shared instance, so the shorts
+        // surface leaves the composition (destroying mpv) before PlayerActivity starts,
+        // and comes back only after PlayerActivity has released it.
+        var handoff by rememberSaveable { mutableIntStateOf(HANDOFF_NONE) }
+        var handoffPath by rememberSaveable { mutableStateOf<String?>(null) }
+        var handoffUri by rememberSaveable { mutableStateOf<String?>(null) }
+        var handoffPositionMs by rememberSaveable { mutableIntStateOf(0) }
+        var handoffDurationMs by rememberSaveable { mutableLongStateOf(0L) }
+        var handoffRotation by rememberSaveable { mutableStateOf(Triple(0, 0, 0)) }
+
+        val fullPlayerLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.StartActivityForResult()
+        ) { result ->
+            val position = result.data?.getIntExtra("position", -1) ?: -1
+            val duration = result.data?.getIntExtra("duration", -1) ?: -1
+            // The full player can move on to another file; only take over the position
+            // if it still refers to the same video.
+            if (position >= 0 && duration >= 0 && abs(duration - handoffDurationMs) <= 2000) {
+                handoffPositionMs = position
+            }
+            handoff = HANDOFF_RETURNING
+        }
+
+        val handoffOwner = LocalLifecycleOwner.current
+        DisposableEffect(handoffOwner) {
+            // Covers returning without a result (e.g. the player went to background play).
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME && handoff == HANDOFF_IN_PLAYER) {
+                    handoff = HANDOFF_RETURNING
+                }
+            }
+            handoffOwner.lifecycle.addObserver(observer)
+            onDispose { handoffOwner.lifecycle.removeObserver(observer) }
+        }
+
+        LaunchedEffect(handoff) {
+            when (handoff) {
+                HANDOFF_LAUNCHING -> {
+                    // Effects run after disposals, so the shorts mpv is already destroyed here.
+                    val (width, height, rotation) = handoffRotation
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(handoffUri)).apply {
+                        setClass(context, PlayerActivity::class.java)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        putExtra("internal_launch", true)
+                        putExtra("launch_source", "shorts")
+                        // 0 means "not set" to the player, which would use the saved history.
+                        putExtra("position", handoffPositionMs.coerceAtLeast(1))
+                        putExtra("width", width)
+                        putExtra("height", height)
+                        putExtra("rotation", rotation)
+                    }
+                    handoff = HANDOFF_IN_PLAYER
+                    fullPlayerLauncher.launch(intent)
+                }
+                HANDOFF_RETURNING -> {
+                    // The player is destroyed after this screen resumes; wait for it.
+                    while (PlayerActivity.activeInstance != null) {
+                        PlayerActivity.finishBackgroundInstance()
+                        delay(50)
+                    }
+                    MPVLifecycleLock.awaitTeardown()
+                    handoff = HANDOFF_NONE
+                }
+            }
+        }
+
         LaunchedEffect(Unit) {
             if (headlessPlaybackController.isSessionActive || headlessPlaybackController.ownsNativeSession) {
                 headlessPlaybackController.stop()
@@ -215,7 +295,9 @@ data class ShortsScreen(
         // system-bar icon appearance on exit and must reflect the user's theme, not this one.
         MpvexShortsTheme {
         Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-            if (isLoading && shorts.isEmpty()) {
+            if (handoff != HANDOFF_NONE) {
+                // Black placeholder while the full player owns mpv.
+            } else if (isLoading && shorts.isEmpty()) {
                 CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
             } else if (shorts.isEmpty()) {
                 Text(
@@ -242,7 +324,7 @@ data class ShortsScreen(
                 // Compute once: the feed now grows while the user watches, so keying this
                 // on `shorts` would restart the pager on every appended page.
                 val initialIndex = remember {
-                    viewModel.getInitialPageIndex(initialVideoPath)
+                    viewModel.getInitialPageIndex(handoffPath ?: initialVideoPath)
                 }
                 val pagerState = rememberPagerState(
                     initialPage = initialIndex.coerceIn(0, (shorts.size - 1).coerceAtLeast(0)),
@@ -415,6 +497,18 @@ data class ShortsScreen(
                                 viewModel.syncPlaybackSpeed()
                                 
                                 viewModel.onShortSettled(video)
+
+                                // Coming back from the full player: continue where it stopped.
+                                if (handoffPath == video.path) {
+                                    var waitedMs = 0
+                                    while ((MPVLib.getPropertyDouble("duration") ?: 0.0) <= 0.0 && waitedMs < 3000) {
+                                        delay(50)
+                                        waitedMs += 50
+                                    }
+                                    val seconds = handoffPositionMs / 1000.0
+                                    MPVLib.command("seek", seconds.toString(), "absolute+exact")
+                                }
+                                handoffPath = null
                             } else {
                                 MPVLib.setPropertyBoolean("pause", true)
                                 isPlayerReady = false
@@ -486,6 +580,19 @@ data class ShortsScreen(
                             isManuallyPaused = nextPause
                         },
                         viewModel = viewModel,
+                        onOpenFullPlayer = { video ->
+                            val positionSeconds = MPVLib.getPropertyDouble("time-pos") ?: 0.0
+                            handoffPath = video.path
+                            handoffUri = if (video.uri.scheme == null) {
+                                Uri.fromFile(File(video.path)).toString()
+                            } else {
+                                video.uri.toString()
+                            }
+                            handoffPositionMs = (positionSeconds * 1000).toInt()
+                            handoffDurationMs = video.duration
+                            handoffRotation = Triple(video.width, video.height, video.rotation)
+                            handoff = HANDOFF_LAUNCHING
+                        },
                         onLove = { viewModel.toggleLove(it) },
                         onBlock = { viewModel.toggleBlock(it) },
                         onRestart = {
@@ -745,6 +852,7 @@ private fun ShortsPager(
     onPinchReleased: () -> Unit,
     onTogglePause: () -> Unit,
     viewModel: ShortsViewModel,
+    onOpenFullPlayer: (Video) -> Unit,
     onLove: (Video) -> Unit,
     onBlock: (Video) -> Unit,
     onRestart: () -> Unit,
@@ -782,6 +890,7 @@ private fun ShortsPager(
                 onPinchReleased = onPinchReleased,
                 onTogglePause = onTogglePause,
                 viewModel = viewModel,
+                onOpenFullPlayer = { onOpenFullPlayer(video) },
                 onLove = { onLove(video) },
                 onBlock = { onBlock(video) }
             )
@@ -794,6 +903,7 @@ private fun ShortsPager(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ShortPageItem(
     video: Video,
@@ -817,6 +927,7 @@ private fun ShortPageItem(
     onPinchReleased: () -> Unit,
     onTogglePause: () -> Unit,
     viewModel: ShortsViewModel,
+    onOpenFullPlayer: () -> Unit,
     onLove: () -> Unit,
     onBlock: () -> Unit
 ) {
@@ -827,6 +938,7 @@ private fun ShortPageItem(
     var thumbnail by remember { mutableStateOf<Bitmap?>(null) }
     var showInfo by remember { mutableStateOf(false) }
     var showMore by remember { mutableStateOf(false) }
+    var showMediaInfo by remember { mutableStateOf(false) }
     var showDeleteConfirmation by remember { mutableStateOf(false) }
 
     val playerPreferences = koinInject<PlayerPreferences>()
@@ -1212,7 +1324,15 @@ private fun ShortPageItem(
                     fontWeight = FontWeight.Normal,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    style = textWithSoftShadow
+                    style = textWithSoftShadow,
+                    // Tap: open in the full player. Long press: media info.
+                    modifier = Modifier.combinedClickable(
+                        onClick = { if (isSettled) onOpenFullPlayer() },
+                        onLongClick = {
+                            view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                            showMediaInfo = true
+                        }
+                    )
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1231,6 +1351,13 @@ private fun ShortPageItem(
                     }
                 }
             }
+        }
+
+        if (showMediaInfo) {
+            PlayerMediaInfoSheet(
+                uri = if (video.uri.scheme == null) Uri.fromFile(File(video.path)) else video.uri,
+                onDismiss = { showMediaInfo = false }
+            )
         }
 
         // Full-width progress bar pinned to this page's bottom edge, so it slides
