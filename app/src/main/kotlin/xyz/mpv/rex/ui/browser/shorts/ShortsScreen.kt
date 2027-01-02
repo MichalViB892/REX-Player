@@ -130,6 +130,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Dialog
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -1354,10 +1356,17 @@ private fun ShortPageItem(
         }
 
         if (showMediaInfo) {
-            PlayerMediaInfoSheet(
-                uri = if (video.uri.scheme == null) Uri.fromFile(File(video.path)) else video.uri,
-                onDismiss = { showMediaInfo = false }
-            )
+            // PlayerSheet draws in place, so the page's own buttons would sit on top of it.
+            // A full-screen dialog window keeps it above everything.
+            Dialog(
+                onDismissRequest = { showMediaInfo = false },
+                properties = DialogProperties(usePlatformDefaultWidth = false)
+            ) {
+                PlayerMediaInfoSheet(
+                    uri = if (video.uri.scheme == null) Uri.fromFile(File(video.path)) else video.uri,
+                    onDismiss = { showMediaInfo = false }
+                )
+            }
         }
 
         // Full-width progress bar pinned to this page's bottom edge, so it slides
